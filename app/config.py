@@ -1,0 +1,29 @@
+from pathlib import Path
+from typing import Annotated
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+
+    bot_token: str
+    ozon_url: str
+    database_path: Path = Path("data/bot.sqlite3")
+    promocodes_file: Path = Path("promo.txt")
+    privacy_policy_url: str | None = None
+    personal_data_policy_url: str | None = None
+    admin_telegram_ids: Annotated[frozenset[int], NoDecode] = Field(
+        default_factory=frozenset
+    )
+    log_level: str = "INFO"
+
+    @field_validator("admin_telegram_ids", mode="before")
+    @classmethod
+    def parse_admin_ids(cls, value: object) -> object:
+        if isinstance(value, str):
+            return frozenset(
+                int(item.strip()) for item in value.split(",") if item.strip()
+            )
+        return value

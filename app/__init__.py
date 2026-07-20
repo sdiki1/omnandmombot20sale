@@ -1,0 +1,2 @@
+"""OM&MOM Telegram bot."""
+

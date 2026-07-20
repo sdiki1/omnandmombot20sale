@@ -1,0 +1,11 @@
+Metadata-Version: 2.4
+Name: omnandmom-bot
+Version: 0.1.0
+Summary: Telegram bot for OM&MOM promo codes
+Requires-Python: >=3.11
+Requires-Dist: aiogram<4,>=3.13
+Requires-Dist: aiosqlite<1,>=0.20
+Requires-Dist: pydantic-settings<3,>=2.5
+Provides-Extra: dev
+Requires-Dist: pytest<9,>=8; extra == "dev"
+Requires-Dist: pytest-asyncio<1,>=0.24; extra == "dev"
