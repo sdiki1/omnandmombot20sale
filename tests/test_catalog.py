@@ -10,7 +10,7 @@ from app.texts import final_promo, promo, start_with_legal_links
 
 def test_catalog_contains_all_products() -> None:
     assert len(COLLECTIONS) == 5
-    assert sum(len(item.products) for item in COLLECTIONS) == 40
+    assert sum(len(item.products) for item in COLLECTIONS) == 41
     assert len(COLLECTIONS_BY_ID) == 5
     assert all(
         product.url.startswith("https://ozon.ru/t/")
@@ -22,6 +22,10 @@ def test_catalog_contains_all_products() -> None:
         for item in COLLECTIONS
         for product in item.products
     )
+    urls = [
+        product.url for item in COLLECTIONS for product in item.products
+    ]
+    assert len(urls) == len(set(urls))
 
 
 def test_age_keyboard_contains_all_collections() -> None:
