@@ -12,6 +12,7 @@ from aiogram.types import (
     InlineKeyboardMarkup,
     KeyboardButton,
     CallbackQuery,
+    FSInputFile,
     Message,
     ReplyKeyboardMarkup,
     ReplyKeyboardRemove,
@@ -262,8 +263,9 @@ def create_router(db: Database, settings: Settings) -> Router:
             )
             return
         await callback.answer()
-        await callback.message.answer(
-            f"<b>{collection.title}</b>\n\n{collection.description}",
+        await callback.message.answer_photo(
+            photo=FSInputFile(collection.image_path),
+            caption=f"<b>{collection.title}</b>\n\n{collection.description}",
             parse_mode=ParseMode.HTML,
             reply_markup=products_keyboard(collection),
         )

@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from app.catalog import COLLECTIONS, COLLECTIONS_BY_ID
 from app.handlers import (
     age_keyboard,
@@ -26,6 +28,17 @@ def test_catalog_contains_all_products() -> None:
         product.url for item in COLLECTIONS for product in item.products
     ]
     assert len(urls) == len(set(urls))
+
+
+def test_every_collection_has_its_image() -> None:
+    assert [item.image_path for item in COLLECTIONS] == [
+        "igr1.png",
+        "igr2.png",
+        "igr3.png",
+        "igr4.png",
+        "igr5.png",
+    ]
+    assert all(Path(item.image_path).is_file() for item in COLLECTIONS)
 
 
 def test_age_keyboard_contains_all_collections() -> None:

@@ -10,6 +10,7 @@ class Product:
 @dataclass(frozen=True)
 class AgeCollection:
     callback_id: str
+    image_path: str
     button_text: str
     title: str
     description: str
@@ -19,6 +20,7 @@ class AgeCollection:
 COLLECTIONS = (
     AgeCollection(
         callback_id="first",
+        image_path="igr1.png",
         button_text="Первые игрушки 0–9 месяцев",
         title="Первые игрушки малыша 0–9 месяцев",
         description=(
@@ -42,6 +44,7 @@ COLLECTIONS = (
     ),
     AgeCollection(
         callback_id="second",
+        image_path="igr2.png",
         button_text="Вторые игрушки 6–12 месяцев",
         title="Вторые игрушки малыша 6–12 месяцев",
         description=(
@@ -58,6 +61,7 @@ COLLECTIONS = (
     ),
     AgeCollection(
         callback_id="third",
+        image_path="igr3.png",
         button_text="Третьи игрушки 9–18 месяцев",
         title="Третьи игрушки малыша 9–18 месяцев",
         description=(
@@ -81,6 +85,7 @@ COLLECTIONS = (
     ),
     AgeCollection(
         callback_id="fourth",
+        image_path="igr4.png",
         button_text="Четвёртые игрушки 1–2 года",
         title="Четвёртые игрушки малыша 12–24 месяцев",
         description=(
@@ -95,6 +100,7 @@ COLLECTIONS = (
     ),
     AgeCollection(
         callback_id="fifth",
+        image_path="igr5.png",
         button_text="Пятые игрушки 2–4 года",
         title="Пятые игрушки малыша 2–4 года",
         description=(
