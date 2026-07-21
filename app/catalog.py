@@ -2,12 +2,18 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
+class Product:
+    title: str
+    url: str
+
+
+@dataclass(frozen=True)
 class AgeCollection:
     callback_id: str
     button_text: str
     title: str
     description: str
-    product_urls: tuple[str, ...]
+    products: tuple[Product, ...]
 
 
 COLLECTIONS = (
@@ -19,19 +25,19 @@ COLLECTIONS = (
             "Развиваем мелкую моторику, навык захвата предметов, зрительные, "
             "слуховые и сенсорные навыки."
         ),
-        product_urls=(
-            "https://ozon.ru/t/l1QoPui",
-            "https://ozon.ru/t/UuM4mvp",
-            "https://ozon.ru/t/fBcsogm",
-            "https://ozon.ru/t/Rhd798c",
-            "https://ozon.ru/t/D4LtTtJ",
-            "https://ozon.ru/t/dwh1kWm",
-            "https://ozon.ru/t/sXxZIp7",
-            "https://ozon.ru/t/GANIiZ2",
-            "https://ozon.ru/t/j7911na",
-            "https://ozon.ru/t/3Ql7nFa",
-            "https://ozon.ru/t/sXxVblX",
-            "https://ozon.ru/t/BSFXA62",
+        products=(
+            Product("Погремушка-фламинго", "https://ozon.ru/t/l1QoPui"),
+            Product("Погремушка-ёжик", "https://ozon.ru/t/UuM4mvp"),
+            Product("Подвеска-жираф", "https://ozon.ru/t/fBcsogm"),
+            Product("Подвеска-лама", "https://ozon.ru/t/Rhd798c"),
+            Product("Мягкие погремушки", "https://ozon.ru/t/D4LtTtJ"),
+            Product("Подвески-зайчики", "https://ozon.ru/t/dwh1kWm"),
+            Product("Прорезыватель-гриб", "https://ozon.ru/t/sXxZIp7"),
+            Product("Прорезыватель-зайчик", "https://ozon.ru/t/GANIiZ2"),
+            Product("Набор погремушек", "https://ozon.ru/t/j7911na"),
+            Product("Музыкальные погремушки", "https://ozon.ru/t/3Ql7nFa"),
+            Product("Музыкальный коврик", "https://ozon.ru/t/sXxVblX"),
+            Product("Погремушка-жираф", "https://ozon.ru/t/BSFXA62"),
         ),
     ),
     AgeCollection(
@@ -42,12 +48,12 @@ COLLECTIONS = (
             "Развиваем мелкую и крупную моторику, сенсорные навыки, проявляем "
             "познавательную активность."
         ),
-        product_urls=(
-            "https://ozon.ru/t/WcfA1ew",
-            "https://ozon.ru/t/CrKRD0A",
-            "https://ozon.ru/t/J52H0wk",
-            "https://ozon.ru/t/1fWN97K",
-            "https://ozon.ru/t/5DzMzYp",
+        products=(
+            Product("Музыкальный телефон", "https://ozon.ru/t/WcfA1ew"),
+            Product("Барабан-сортер", "https://ozon.ru/t/CrKRD0A"),
+            Product("Пирамидка-змейка", "https://ozon.ru/t/J52H0wk"),
+            Product("Музыкальный динозавр", "https://ozon.ru/t/1fWN97K"),
+            Product("Игровой бизиборд", "https://ozon.ru/t/5DzMzYp"),
         ),
     ),
     AgeCollection(
@@ -58,19 +64,19 @@ COLLECTIONS = (
             "Развиваем мелкую и крупную моторику, логику и мышление, проявляем "
             "познавательную активность, манипулируем предметами самостоятельно."
         ),
-        product_urls=(
-            "https://ozon.ru/t/1fWvAV9",
-            "https://ozon.ru/t/uknP3gG",
-            "https://ozon.ru/t/qtyCPkb",
-            "https://ozon.ru/t/a8mO3q4",
-            "https://ozon.ru/t/9o7WczG",
-            "https://ozon.ru/t/TOHDu19",
-            "https://ozon.ru/t/qtyC9wT",
-            "https://ozon.ru/t/hiwGxf9",
-            "https://ozon.ru/t/mU8qPvr",
-            "https://ozon.ru/t/dwhoJKY",
-            "https://ozon.ru/t/cFBYm4D",
-            "https://ozon.ru/t/gmaHt98",
+        products=(
+            Product("Магнитные утята", "https://ozon.ru/t/1fWvAV9"),
+            Product("Бизиборд с машинками", "https://ozon.ru/t/uknP3gG"),
+            Product("Столик-бизиборд", "https://ozon.ru/t/qtyCPkb"),
+            Product("Большой бизикуб", "https://ozon.ru/t/a8mO3q4"),
+            Product("Музыкальный краб", "https://ozon.ru/t/9o7WczG"),
+            Product("Музыкальный грузовичок", "https://ozon.ru/t/TOHDu19"),
+            Product("Набор машинок", "https://ozon.ru/t/qtyC9wT"),
+            Product("Пожарная машинка", "https://ozon.ru/t/hiwGxf9"),
+            Product("Экскаватор-машинка", "https://ozon.ru/t/mU8qPvr"),
+            Product("Вертолёт-светомузыка", "https://ozon.ru/t/dwhoJKY"),
+            Product("Инерционные машинки", "https://ozon.ru/t/cFBYm4D"),
+            Product("Водяная горка", "https://ozon.ru/t/gmaHt98"),
         ),
     ),
     AgeCollection(
@@ -80,11 +86,11 @@ COLLECTIONS = (
         description=(
             "Развиваем логику, мышление, память, внимание, речь и восприятие."
         ),
-        product_urls=(
-            "https://ozon.ru/t/CrK3WUW",
-            "https://ozon.ru/t/7GofbqK",
-            "https://ozon.ru/t/7Gof8PK",
-            "https://ozon.ru/t/WcfI2CO",
+        products=(
+            Product("Игровой урожай", "https://ozon.ru/t/CrK3WUW"),
+            Product("Сортер-гусеницы", "https://ozon.ru/t/7GofbqK"),
+            Product("Сортер-конфетти", "https://ozon.ru/t/7Gof8PK"),
+            Product("Магнитная азбука", "https://ozon.ru/t/WcfI2CO"),
         ),
     ),
     AgeCollection(
@@ -95,17 +101,16 @@ COLLECTIONS = (
             "Развиваем социальные навыки, осваиваем сюжетно-ролевые игры, "
             "мышление и логику."
         ),
-        product_urls=(
-            "https://ozon.ru/t/l1QiXvd",
-            "https://ozon.ru/t/1fWvaae",
-            "https://ozon.ru/t/ivEAUTw",
-            "https://ozon.ru/t/EIvsHsC",
-            "https://ozon.ru/t/IY0XMUQ",
-            "https://ozon.ru/t/ivEAqED",
-            "https://ozon.ru/t/hiwGH1D",
+        products=(
+            Product("Детский пылесос", "https://ozon.ru/t/l1QiXvd"),
+            Product("Набор для пикника", "https://ozon.ru/t/1fWvaae"),
+            Product("Набор для уборки", "https://ozon.ru/t/ivEAUTw"),
+            Product("Детский фен", "https://ozon.ru/t/EIvsHsC"),
+            Product("Набор доктора", "https://ozon.ru/t/IY0XMUQ"),
+            Product("Капсульная кофемашина", "https://ozon.ru/t/ivEAqED"),
+            Product("Кофемашина с пеной", "https://ozon.ru/t/hiwGH1D"),
         ),
     ),
 )
 
 COLLECTIONS_BY_ID = {item.callback_id: item for item in COLLECTIONS}
-

@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     promocodes_file: Path = Path("promo.txt")
     privacy_policy_url: str | None = None
     personal_data_policy_url: str | None = None
+    marketing_consent_url: str | None = None
     admin_telegram_ids: Annotated[frozenset[int], NoDecode] = Field(
         default_factory=frozenset
     )

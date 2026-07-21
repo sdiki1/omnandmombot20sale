@@ -24,6 +24,42 @@ def test_reject_future_birth_date() -> None:
     )
 
 
-def test_reject_wrong_format() -> None:
-    assert parse_child_data("София 03.08.2024") is None
+def test_accept_name_without_comma() -> None:
+    child = parse_child_data("София 03.08.2024", today=date(2026, 7, 16))
+    assert child is not None
+    assert child.name == "София"
 
+
+def test_accept_date_before_name() -> None:
+    child = parse_child_data("03/08/2024 София", today=date(2026, 7, 16))
+    assert child is not None
+    assert child.name == "София"
+    assert child.birth_date == date(2024, 8, 3)
+
+
+def test_ignore_extra_words() -> None:
+    child = parse_child_data(
+        "Меня зовут София, родилась 3-8-2024",
+        today=date(2026, 7, 16),
+    )
+    assert child is not None
+    assert child.name == "София"
+
+
+def test_accept_two_digit_year_and_latin_name() -> None:
+    child = parse_child_data("My name is Sofia 3.8.24", today=date(2026, 7, 16))
+    assert child is not None
+    assert child.name == "Sofia"
+    assert child.birth_date == date(2024, 8, 3)
+
+
+def test_reject_message_without_name() -> None:
+    assert parse_child_data("03.08.2024", today=date(2026, 7, 16)) is None
+
+
+def test_reject_message_without_date() -> None:
+    assert parse_child_data("Меня зовут София", today=date(2026, 7, 16)) is None
+
+
+def test_reject_invalid_calendar_date() -> None:
+    assert parse_child_data("София 31.02.2024", today=date(2026, 7, 16)) is None

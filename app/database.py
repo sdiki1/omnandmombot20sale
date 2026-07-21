@@ -28,6 +28,7 @@ class Database:
                 CREATE TABLE IF NOT EXISTS users (
                     telegram_id INTEGER PRIMARY KEY,
                     username TEXT,
+                    referral_source TEXT,
                     phone TEXT,
                     child_name TEXT,
                     child_birth_date TEXT,
@@ -42,6 +43,27 @@ class Database:
                     assigned_at TEXT
                 );
                 """
+            )
+            cursor = await db.execute("PRAGMA table_info(users)")
+            columns = {row[1] for row in await cursor.fetchall()}
+            if "referral_source" not in columns:
+                await db.execute(
+                    "ALTER TABLE users ADD COLUMN referral_source TEXT"
+                )
+            await db.commit()
+
+    async def save_referral(self, telegram_id: int, source: str) -> None:
+        """Store first-touch attribution without overwriting an earlier source."""
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                """
+                INSERT INTO users(telegram_id, referral_source)
+                VALUES (?, ?)
+                ON CONFLICT(telegram_id) DO UPDATE SET
+                    referral_source = COALESCE(users.referral_source, excluded.referral_source),
+                    updated_at = CURRENT_TIMESTAMP
+                """,
+                (telegram_id, source),
             )
             await db.commit()
 
@@ -198,3 +220,49 @@ class Database:
             )
             row = await cursor.fetchone()
         return (int(row[0]), int(row[1])) if row else (0, 0)
+
+    async def referral_stats(self) -> dict[str, int]:
+        async with aiosqlite.connect(self.path) as db:
+            cursor = await db.execute(
+                """
+                SELECT referral_source, COUNT(*)
+                FROM users
+                WHERE referral_source IS NOT NULL
+                GROUP BY referral_source
+                ORDER BY referral_source
+                """
+            )
+            rows = await cursor.fetchall()
+        return {str(source): int(count) for source, count in rows}
+
+    async def reset_user(self, telegram_id: int) -> str | None:
+        """Delete a user and return their issued promo code to the pool."""
+        async with aiosqlite.connect(self.path, isolation_level=None) as db:
+            await db.execute("BEGIN IMMEDIATE")
+            try:
+                cursor = await db.execute(
+                    "SELECT promo_code FROM users WHERE telegram_id = ?",
+                    (telegram_id,),
+                )
+                row = await cursor.fetchone()
+                if not row:
+                    await db.rollback()
+                    return None
+                promo_code = str(row[0]) if row[0] else None
+                await db.execute(
+                    """
+                    UPDATE promo_codes
+                    SET assigned_to = NULL, assigned_at = NULL
+                    WHERE assigned_to = ?
+                    """,
+                    (telegram_id,),
+                )
+                await db.execute(
+                    "DELETE FROM users WHERE telegram_id = ?",
+                    (telegram_id,),
+                )
+                await db.commit()
+                return promo_code
+            except Exception:
+                await db.rollback()
+                raise

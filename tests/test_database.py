@@ -38,3 +38,39 @@ async def test_sync_replaces_only_unassigned_codes(tmp_path) -> None:
     assert (added, removed) == (1, 1)
     assert await db.get_registration(1) is not None
     assert await db.stats() == (1, 1)
+
+
+async def test_referral_uses_first_touch_attribution(tmp_path) -> None:
+    db = Database(tmp_path / "bot.sqlite3")
+    await db.initialize()
+
+    await db.save_referral(1, "katya")
+    await db.save_referral(1, "lena")
+    await db.save_referral(2, "liza")
+    await db.save_phone(1, "first", "+79990000001")
+
+    assert await db.referral_stats() == {"katya": 1, "liza": 1}
+
+
+async def test_plain_start_category_can_be_undefined(tmp_path) -> None:
+    db = Database(tmp_path / "bot.sqlite3")
+    await db.initialize()
+
+    await db.save_referral(1, "undefined")
+
+    assert await db.referral_stats() == {"undefined": 1}
+
+
+async def test_reset_user_releases_promo_code(tmp_path) -> None:
+    db = Database(tmp_path / "bot.sqlite3")
+    await db.initialize()
+    await db.import_codes({"CODE123"})
+    await db.save_phone(1, "first", "+79990000001")
+    await db.register_child_and_assign_code(1, "Анна", date(2024, 1, 1))
+
+    released = await db.reset_user(1)
+
+    assert released == "CODE123"
+    assert await db.get_registration(1) is None
+    assert await db.stats() == (1, 0)
+    assert await db.reset_user(1) is None

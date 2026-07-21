@@ -1,10 +1,34 @@
+from html import escape
+
+
 START = """Здравствуйте! Это официальный бот бренда развивающих игрушек OM&MOM 💛
 
 Мы приготовили для вас подарок — скидку 20% на покупку игрушек OM&MOM 🎁
 
-Чтобы получить персональный промокод, напишите свой номер телефона для регистрации.
+Чтобы получить персональный промокод, напишите свой номер телефона для регистрации."""
 
-Отправляя данные, вы соглашаетесь с политикой конфиденциальности, обработкой персональных данных и получением сообщений от OM&MOM."""
+
+def start_with_legal_links(
+    privacy_policy_url: str | None,
+    personal_data_policy_url: str | None,
+    marketing_consent_url: str | None,
+) -> str:
+    def hyperlink(title: str, url: str | None) -> str:
+        if not url:
+            return escape(title)
+        return f'<a href="{escape(url, quote=True)}">{escape(title)}</a>'
+
+    privacy = hyperlink("политикой конфиденциальности", privacy_policy_url)
+    personal_data = hyperlink(
+        "обработкой персональных данных", personal_data_policy_url
+    )
+    marketing = hyperlink(
+        "получением сообщений от OM&MOM", marketing_consent_url
+    )
+    return (
+        f"{START}\n\nОтправляя данные, вы соглашаетесь с {privacy}, "
+        f"{personal_data} и {marketing}."
+    )
 
 ASK_CHILD = """Отлично! Данные приняты ✅
 
@@ -40,8 +64,8 @@ AGE_OFFER = """Хотите выбрать игрушку, которая под
 def promo(code: str) -> str:
     return f"""Готово 💛
 
-Ваш персональный промокод на скидку 20%:
-<code>{code}</code>
+<b>🎁 Ваш персональный промокод на скидку 20%:</b>
+<blockquote>{escape(code)}</blockquote>
 
 Используйте его при покупке игрушек OM&MOM на Ozon.
 Скопируйте промокод и вставьте его при оформлении заказа.

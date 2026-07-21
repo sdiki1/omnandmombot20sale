@@ -1,5 +1,9 @@
+import asyncio
+from contextlib import suppress
+
 from aiogram import F, Router
 from aiogram.enums import ParseMode
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -19,6 +23,15 @@ from app.catalog import AgeCollection, COLLECTIONS, COLLECTIONS_BY_ID
 from app.database import Database
 from app.validators import normalize_phone, parse_child_data
 
+REFERRAL_NAMES = {
+    "katya": "Катя",
+    "lena": "Лена",
+    "liza": "Лиза",
+    "undefined": "undefined",
+}
+
+AGE_OFFER_DELAY_SECONDS = 3 * 60
+
 
 class RegistrationFlow(StatesGroup):
     phone = State()
@@ -27,18 +40,43 @@ class RegistrationFlow(StatesGroup):
 
 def contact_keyboard() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
-        keyboard=[[KeyboardButton(text="Отправить номер телефона", request_contact=True)]],
+        keyboard=[
+            [
+                KeyboardButton(
+                    text="📱 Отправить номер телефона",
+                    request_contact=True,
+                    style="success",
+                )
+            ]
+        ],
         resize_keyboard=True,
         one_time_keyboard=True,
     )
 
 
-def buy_keyboard(url: str) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text="Перейти к покупкам на Ozon", url=url)]
+def buy_keyboard(
+    url: str, include_age_offer: bool = False
+) -> InlineKeyboardMarkup:
+    rows = [
+        [
+            InlineKeyboardButton(
+                text="Перейти к покупкам на Ozon",
+                url=url,
+                style="danger",
+            )
         ]
-    )
+    ]
+    if include_age_offer:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="Получить подборку игрушек по возрастам",
+                    callback_data="show_age_offer",
+                    style="danger",
+                )
+            ]
+        )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def age_keyboard() -> InlineKeyboardMarkup:
@@ -48,6 +86,7 @@ def age_keyboard() -> InlineKeyboardMarkup:
                 InlineKeyboardButton(
                     text=collection.button_text,
                     callback_data=f"age:{collection.callback_id}",
+                    style="danger",
                 )
             ]
             for collection in COLLECTIONS
@@ -58,46 +97,70 @@ def age_keyboard() -> InlineKeyboardMarkup:
 def products_keyboard(collection: AgeCollection) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text=f"Смотреть игрушку {number}", url=url)]
-            for number, url in enumerate(collection.product_urls, start=1)
+            [
+                InlineKeyboardButton(
+                    text=f"🧸 {product.title}",
+                    url=product.url,
+                    style="danger",
+                )
+            ]
+            for product in collection.products
         ]
     )
 
 
-def legal_keyboard(settings: Settings) -> InlineKeyboardMarkup | None:
-    buttons: list[InlineKeyboardButton] = []
-    if settings.privacy_policy_url:
-        buttons.append(
-            InlineKeyboardButton(
-                text="Политика конфиденциальности",
-                url=settings.privacy_policy_url,
-            )
-        )
-    if settings.personal_data_policy_url:
-        buttons.append(
-            InlineKeyboardButton(
-                text="Обработка персональных данных",
-                url=settings.personal_data_policy_url,
-            )
-        )
-    return InlineKeyboardMarkup(inline_keyboard=[[item] for item in buttons]) if buttons else None
-
-
 def create_router(db: Database, settings: Settings) -> Router:
     router = Router()
+    age_offer_tasks: dict[int, asyncio.Task[None]] = {}
+
+    async def send_age_offer(message: Message) -> None:
+        await message.answer(texts.AGE_OFFER, reply_markup=age_keyboard())
+
+    def schedule_age_offer(message: Message, telegram_id: int) -> None:
+        previous_task = age_offer_tasks.pop(telegram_id, None)
+        if previous_task:
+            previous_task.cancel()
+
+        async def send_later() -> None:
+            try:
+                await asyncio.sleep(AGE_OFFER_DELAY_SECONDS)
+                with suppress(TelegramBadRequest):
+                    await message.edit_reply_markup(
+                        reply_markup=buy_keyboard(settings.ozon_url)
+                    )
+                await send_age_offer(message)
+            except asyncio.CancelledError:
+                return
+            finally:
+                current_task = asyncio.current_task()
+                if age_offer_tasks.get(telegram_id) is current_task:
+                    age_offer_tasks.pop(telegram_id, None)
+
+        age_offer_tasks[telegram_id] = asyncio.create_task(send_later())
 
     async def send_promo_and_offer(message: Message, code: str) -> None:
-        await message.answer(
+        promo_message = await message.answer(
             texts.promo(code),
             parse_mode=ParseMode.HTML,
-            reply_markup=buy_keyboard(settings.ozon_url),
+            reply_markup=buy_keyboard(
+                settings.ozon_url, include_age_offer=True
+            ),
         )
-        await message.answer(texts.AGE_OFFER, reply_markup=age_keyboard())
+        if message.from_user:
+            schedule_age_offer(promo_message, message.from_user.id)
 
     @router.message(CommandStart())
     async def start(message: Message, state: FSMContext) -> None:
         if not message.from_user:
             return
+        parts = (message.text or "").split(maxsplit=1)
+        requested_source = parts[1].strip().lower() if len(parts) == 2 else None
+        source = (
+            requested_source
+            if requested_source in REFERRAL_NAMES and requested_source != "undefined"
+            else "undefined"
+        )
+        await db.save_referral(message.from_user.id, source)
         registration = await db.get_registration(message.from_user.id)
         if registration:
             await state.clear()
@@ -105,8 +168,13 @@ def create_router(db: Database, settings: Settings) -> Router:
             return
         await state.set_state(RegistrationFlow.phone)
         await message.answer(
-            texts.START,
-            reply_markup=legal_keyboard(settings),
+            texts.start_with_legal_links(
+                settings.privacy_policy_url,
+                settings.personal_data_policy_url,
+                settings.marketing_consent_url,
+            ),
+            parse_mode=ParseMode.HTML,
+            disable_web_page_preview=True,
         )
         await message.answer(
             "Отправьте номер сообщением или нажмите кнопку ниже.",
@@ -164,6 +232,19 @@ def create_router(db: Database, settings: Settings) -> Router:
         await state.clear()
         await send_promo_and_offer(message, code)
 
+    @router.callback_query(F.data == "show_age_offer")
+    async def show_age_offer(callback: CallbackQuery) -> None:
+        task = age_offer_tasks.pop(callback.from_user.id, None)
+        if task:
+            task.cancel()
+        await callback.answer()
+        if callback.message:
+            with suppress(TelegramBadRequest):
+                await callback.message.edit_reply_markup(
+                    reply_markup=buy_keyboard(settings.ozon_url)
+                )
+            await send_age_offer(callback.message)
+
     @router.callback_query(F.data.startswith("age:"))
     async def show_age_collection(callback: CallbackQuery) -> None:
         if not callback.from_user or not callback.data or not callback.message:
@@ -197,8 +278,14 @@ def create_router(db: Database, settings: Settings) -> Router:
         if not message.from_user or message.from_user.id not in settings.admin_telegram_ids:
             return
         available, issued = await db.stats()
+        referrals = await db.referral_stats()
+        referral_lines = "\n".join(
+            f"{name}: {referrals.get(source, 0)}"
+            for source, name in REFERRAL_NAMES.items()
+        )
         await message.answer(
             f"Промокоды:\nДоступно: {available}\nВыдано: {issued}"
+            f"\n\nИсточники первого входа:\n{referral_lines}"
         )
 
     @router.message(RegistrationFlow.child)
