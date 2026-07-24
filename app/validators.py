@@ -62,7 +62,6 @@ class ChildData:
 
 
 def parse_child_data(raw: str, today: date | None = None) -> ChildData | None:
-    current_date = today or date.today()
     date_match: re.Match[str] | None = None
     birth_date: date | None = None
     for candidate in DATE_RE.finditer(raw):
@@ -77,10 +76,7 @@ def parse_child_data(raw: str, today: date | None = None) -> ChildData | None:
             )
         except ValueError:
             continue
-        if (
-            parsed_date <= current_date
-            and parsed_date.year >= current_date.year - 18
-        ):
+        if parsed_date.year > 1900:
             date_match = candidate
             birth_date = parsed_date
             break

@@ -18,9 +18,20 @@ def test_parse_child() -> None:
     assert child.birth_date == date(2024, 8, 3)
 
 
-def test_reject_future_birth_date() -> None:
+def test_accept_any_date_after_1900() -> None:
+    old_date = parse_child_data("София, 03.08.1901", today=date(2026, 7, 16))
+    future_date = parse_child_data(
+        "София, 03.08.2027", today=date(2026, 7, 16)
+    )
+
+    assert old_date is not None
+    assert old_date.birth_date == date(1901, 8, 3)
+    assert future_date is not None
+
+
+def test_reject_date_from_1900_or_earlier() -> None:
     assert (
-        parse_child_data("София, 03.08.2027", today=date(2026, 7, 16)) is None
+        parse_child_data("София, 03.08.1900", today=date(2026, 7, 16)) is None
     )
 
 
