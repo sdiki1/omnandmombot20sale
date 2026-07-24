@@ -74,3 +74,29 @@ async def test_reset_user_releases_promo_code(tmp_path) -> None:
     assert await db.get_registration(1) is None
     assert await db.stats() == (1, 0)
     assert await db.reset_user(1) is None
+
+
+async def test_broadcast_queue_and_delivery_stats(tmp_path) -> None:
+    db = Database(tmp_path / "bot.sqlite3")
+    await db.initialize()
+    await db.save_referral(1, "katya")
+    await db.save_phone(1, "first", "+79990000001")
+    await db.save_referral(2, "lena")
+    await db.save_phone(2, "second", "+79990000002")
+    broadcast_id = await db.create_broadcast(
+        "Новость", None, None, None, None, "katya"
+    )
+
+    broadcast = await db.claim_broadcast()
+    assert broadcast is not None
+    assert broadcast.id == broadcast_id
+    recipients = await db.broadcast_recipients(broadcast.audience_source)
+    assert recipients == [1]
+    await db.start_broadcast_deliveries(broadcast.id, recipients)
+    await db.mark_delivery(broadcast.id, 1, None)
+    await db.complete_broadcast(broadcast.id)
+
+    completed = await db.get_broadcast(broadcast.id)
+    assert completed is not None
+    assert completed.status == "completed"
+    assert (completed.total, completed.sent, completed.failed) == (1, 1, 0)

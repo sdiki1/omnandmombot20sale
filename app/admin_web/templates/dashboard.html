@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Дашборд — OM&MOM{% endblock %}
+{% block content %}
+<div class="heading"><div><h1>Дашборд</h1><p>Состояние бота и клиентской базы</p></div><a class="button" href="/broadcasts/new">Создать рассылку</a></div>
+<section class="stats">
+  <div><strong>{{ stats.users }}</strong><span>Всего пользователей</span></div>
+  <div><strong>{{ stats.applications }}</strong><span>Передали телефон</span></div>
+  <div><strong>{{ stats.registered }}</strong><span>Получили промокод</span></div>
+  <div><strong>{{ stats.promo_available }}</strong><span>Кодов доступно</span></div>
+</section>
+<div class="grid">
+  <section class="card"><h2>Источники входа</h2><table><tbody>{% for source, count in referrals.items() %}<tr><td>{{ source }}</td><td>{{ count }}</td></tr>{% else %}<tr><td>Данных пока нет</td><td>0</td></tr>{% endfor %}</tbody></table></section>
+  <section class="card"><h2>Промокоды</h2><table><tbody><tr><td>Выдано</td><td>{{ stats.promo_issued }}</td></tr><tr><td>Осталось</td><td>{{ stats.promo_available }}</td></tr></tbody></table></section>
+</div>
+<section class="card"><h2>Последние рассылки</h2><table><thead><tr><th>ID</th><th>Создана</th><th>Аудитория</th><th>Статус</th><th>Отправлено</th><th>Ошибки</th></tr></thead><tbody>{% for item in broadcasts %}<tr><td>#{{ item.id }}</td><td>{{ item.created_at }}</td><td>{{ item.audience_source or 'Все' }}</td><td><span class="status {{ item.status }}">{{ item.status }}</span></td><td>{{ item.sent }} / {{ item.total }}</td><td>{{ item.failed }}</td></tr>{% else %}<tr><td colspan="6">Рассылок пока нет</td></tr>{% endfor %}</tbody></table></section>
+{% endblock %}
+

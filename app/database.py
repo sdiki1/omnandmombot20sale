@@ -15,6 +15,35 @@ class Registration:
     promo_code: str
 
 
+@dataclass(frozen=True)
+class AdminUser:
+    telegram_id: int
+    username: str | None
+    referral_source: str | None
+    phone: str | None
+    child_name: str | None
+    child_birth_date: str | None
+    promo_code: str | None
+    consent_at: str | None
+    created_at: str
+
+
+@dataclass(frozen=True)
+class Broadcast:
+    id: int
+    text: str
+    media_type: str | None
+    media_path: str | None
+    button_text: str | None
+    button_url: str | None
+    audience_source: str | None
+    status: str
+    total: int
+    sent: int
+    failed: int
+    created_at: str
+
+
 class Database:
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -41,6 +70,30 @@ class Database:
                     code TEXT PRIMARY KEY,
                     assigned_to INTEGER UNIQUE REFERENCES users(telegram_id),
                     assigned_at TEXT
+                );
+                CREATE TABLE IF NOT EXISTS broadcasts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    text TEXT NOT NULL DEFAULT '',
+                    media_type TEXT,
+                    media_path TEXT,
+                    button_text TEXT,
+                    button_url TEXT,
+                    audience_source TEXT,
+                    status TEXT NOT NULL DEFAULT 'queued',
+                    total INTEGER NOT NULL DEFAULT 0,
+                    sent INTEGER NOT NULL DEFAULT 0,
+                    failed INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    started_at TEXT,
+                    completed_at TEXT
+                );
+                CREATE TABLE IF NOT EXISTS broadcast_deliveries (
+                    broadcast_id INTEGER NOT NULL REFERENCES broadcasts(id),
+                    telegram_id INTEGER NOT NULL,
+                    status TEXT NOT NULL,
+                    error TEXT,
+                    sent_at TEXT,
+                    PRIMARY KEY (broadcast_id, telegram_id)
                 );
                 """
             )
@@ -266,3 +319,210 @@ class Database:
             except Exception:
                 await db.rollback()
                 raise
+
+    async def admin_users(
+        self, limit: int = 100, offset: int = 0
+    ) -> list[AdminUser]:
+        async with aiosqlite.connect(self.path) as db:
+            cursor = await db.execute(
+                """
+                SELECT telegram_id, username, referral_source, phone,
+                       child_name, child_birth_date, promo_code, consent_at,
+                       created_at
+                FROM users
+                ORDER BY created_at DESC, telegram_id DESC
+                LIMIT ? OFFSET ?
+                """,
+                (limit, offset),
+            )
+            rows = await cursor.fetchall()
+        return [AdminUser(*row) for row in rows]
+
+    async def admin_user_count(self) -> int:
+        async with aiosqlite.connect(self.path) as db:
+            cursor = await db.execute("SELECT COUNT(*) FROM users")
+            row = await cursor.fetchone()
+        return int(row[0]) if row else 0
+
+    async def dashboard_stats(self) -> dict[str, int]:
+        async with aiosqlite.connect(self.path) as db:
+            cursor = await db.execute(
+                """
+                SELECT COUNT(*),
+                       COUNT(*) FILTER (WHERE phone IS NOT NULL),
+                       COUNT(*) FILTER (WHERE promo_code IS NOT NULL),
+                       COUNT(*) FILTER (WHERE consent_at IS NOT NULL)
+                FROM users
+                """
+            )
+            row = await cursor.fetchone()
+        available, issued = await self.stats()
+        return {
+            "users": int(row[0]) if row else 0,
+            "applications": int(row[1]) if row else 0,
+            "registered": int(row[2]) if row else 0,
+            "consented": int(row[3]) if row else 0,
+            "promo_available": available,
+            "promo_issued": issued,
+        }
+
+    async def create_broadcast(
+        self,
+        text: str,
+        media_type: str | None,
+        media_path: str | None,
+        button_text: str | None,
+        button_url: str | None,
+        audience_source: str | None,
+    ) -> int:
+        async with aiosqlite.connect(self.path) as db:
+            cursor = await db.execute(
+                """
+                INSERT INTO broadcasts(
+                    text, media_type, media_path, button_text, button_url,
+                    audience_source
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    text,
+                    media_type,
+                    media_path,
+                    button_text,
+                    button_url,
+                    audience_source,
+                ),
+            )
+            await db.commit()
+            return int(cursor.lastrowid)
+
+    async def broadcasts(self, limit: int = 30) -> list[Broadcast]:
+        async with aiosqlite.connect(self.path) as db:
+            cursor = await db.execute(
+                """
+                SELECT id, text, media_type, media_path, button_text,
+                       button_url, audience_source, status, total, sent,
+                       failed, created_at
+                FROM broadcasts ORDER BY id DESC LIMIT ?
+                """,
+                (limit,),
+            )
+            rows = await cursor.fetchall()
+        return [Broadcast(*row) for row in rows]
+
+    async def claim_broadcast(self) -> Broadcast | None:
+        async with aiosqlite.connect(self.path, isolation_level=None) as db:
+            await db.execute("BEGIN IMMEDIATE")
+            cursor = await db.execute(
+                "SELECT id FROM broadcasts WHERE status = 'queued' ORDER BY id LIMIT 1"
+            )
+            row = await cursor.fetchone()
+            if not row:
+                await db.rollback()
+                return None
+            broadcast_id = int(row[0])
+            await db.execute(
+                """
+                UPDATE broadcasts SET status = 'running',
+                    started_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                (broadcast_id,),
+            )
+            await db.commit()
+        return await self.get_broadcast(broadcast_id)
+
+    async def get_broadcast(self, broadcast_id: int) -> Broadcast | None:
+        async with aiosqlite.connect(self.path) as db:
+            cursor = await db.execute(
+                """
+                SELECT id, text, media_type, media_path, button_text,
+                       button_url, audience_source, status, total, sent,
+                       failed, created_at
+                FROM broadcasts WHERE id = ?
+                """,
+                (broadcast_id,),
+            )
+            row = await cursor.fetchone()
+        return Broadcast(*row) if row else None
+
+    async def recover_running_broadcasts(self) -> None:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                "UPDATE broadcasts SET status = 'queued' WHERE status = 'running'"
+            )
+            await db.commit()
+
+    async def broadcast_recipients(
+        self, source: str | None
+    ) -> list[int]:
+        query = "SELECT telegram_id FROM users WHERE consent_at IS NOT NULL"
+        params: tuple[object, ...] = ()
+        if source:
+            query += " AND referral_source = ?"
+            params = (source,)
+        async with aiosqlite.connect(self.path) as db:
+            cursor = await db.execute(query, params)
+            rows = await cursor.fetchall()
+        return [int(row[0]) for row in rows]
+
+    async def start_broadcast_deliveries(
+        self, broadcast_id: int, recipients: list[int]
+    ) -> None:
+        async with aiosqlite.connect(self.path) as db:
+            await db.executemany(
+                """
+                INSERT OR IGNORE INTO broadcast_deliveries(
+                    broadcast_id, telegram_id, status
+                ) VALUES (?, ?, 'pending')
+                """,
+                ((broadcast_id, telegram_id) for telegram_id in recipients),
+            )
+            await db.execute(
+                "UPDATE broadcasts SET total = ? WHERE id = ?",
+                (len(recipients), broadcast_id),
+            )
+            await db.commit()
+
+    async def pending_deliveries(self, broadcast_id: int) -> list[int]:
+        async with aiosqlite.connect(self.path) as db:
+            cursor = await db.execute(
+                """
+                SELECT telegram_id FROM broadcast_deliveries
+                WHERE broadcast_id = ? AND status = 'pending'
+                """,
+                (broadcast_id,),
+            )
+            rows = await cursor.fetchall()
+        return [int(row[0]) for row in rows]
+
+    async def mark_delivery(
+        self, broadcast_id: int, telegram_id: int, error: str | None
+    ) -> None:
+        status = "failed" if error else "sent"
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                """
+                UPDATE broadcast_deliveries
+                SET status = ?, error = ?, sent_at = CURRENT_TIMESTAMP
+                WHERE broadcast_id = ? AND telegram_id = ?
+                """,
+                (status, error, broadcast_id, telegram_id),
+            )
+            counter = "failed" if error else "sent"
+            await db.execute(
+                f"UPDATE broadcasts SET {counter} = {counter} + 1 WHERE id = ?",
+                (broadcast_id,),
+            )
+            await db.commit()
+
+    async def complete_broadcast(self, broadcast_id: int) -> None:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                """
+                UPDATE broadcasts SET status = 'completed',
+                    completed_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                (broadcast_id,),
+            )
+            await db.commit()

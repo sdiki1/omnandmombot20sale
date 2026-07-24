@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Пользователи — OM&MOM{% endblock %}
+{% block content %}
+<div class="heading"><div><h1>Пользователи</h1><p>Всего записей: {{ total }}</p></div></div>
+<section class="card table-scroll"><table><thead><tr><th>Telegram</th><th>Телефон</th><th>Ребёнок</th><th>Дата рождения</th><th>Промокод</th><th>Источник</th><th>Создан</th></tr></thead><tbody>{% for user in users %}<tr><td><strong>{{ user.telegram_id }}</strong><br><span class="muted">@{{ user.username or '—' }}</span></td><td>{{ user.phone or '—' }}</td><td>{{ user.child_name or '—' }}</td><td>{{ user.child_birth_date or '—' }}</td><td><code>{{ user.promo_code or '—' }}</code></td><td>{{ user.referral_source or '—' }}</td><td>{{ user.created_at }}</td></tr>{% else %}<tr><td colspan="7">Пользователей пока нет</td></tr>{% endfor %}</tbody></table></section>
+<div class="pagination">{% if page > 1 %}<a href="/users?page={{ page - 1 }}">← Назад</a>{% endif %}<span>{{ page }} / {{ pages }}</span>{% if page < pages %}<a href="/users?page={{ page + 1 }}">Вперёд →</a>{% endif %}</div>
+{% endblock %}
+

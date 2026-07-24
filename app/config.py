@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     admin_telegram_ids: Annotated[frozenset[int], NoDecode] = Field(
         default_factory=frozenset
     )
+    admin_username: str | None = None
+    admin_password: str | None = None
+    admin_media_path: Path = Path("data/admin-media")
+    admin_port: int = 8080
     log_level: str = "INFO"
 
     @field_validator("admin_telegram_ids", mode="before")
