@@ -53,6 +53,13 @@ ALLOWED_MEDIA = {
     "video/quicktime": ("video", ".mov"),
     "application/pdf": ("document", ".pdf"),
 }
+AUDIENCE_SEGMENTS = {
+    "all": "Все пользователи",
+    "no_phone": "Не отправили номер телефона",
+    "no_child": "Отправили телефон, но не данные ребёнка",
+    "no_promo": "Указали ребёнка, но не получили промокод",
+    "registered": "Получили промокод",
+}
 
 
 def require_admin(
@@ -120,6 +127,7 @@ async def dashboard(
             "stats": await db.dashboard_stats(),
             "referrals": await db.referral_stats(),
             "broadcasts": await db.broadcasts(),
+            "segment_labels": AUDIENCE_SEGMENTS,
         },
     )
 
@@ -150,7 +158,25 @@ async def new_broadcast(
     request: Request, _: Annotated[str, Depends(require_admin)]
 ) -> HTMLResponse:
     return templates.TemplateResponse(
-        request, "broadcast.html", {"csrf": csrf_token()}
+        request,
+        "broadcast.html",
+        {"csrf": csrf_token(), "segments": AUDIENCE_SEGMENTS},
+    )
+
+
+@app.get("/users/{telegram_id}", response_class=HTMLResponse)
+async def user_details(
+    telegram_id: int,
+    request: Request,
+    _: Annotated[str, Depends(require_admin)],
+) -> HTMLResponse:
+    user = await db.admin_user(telegram_id)
+    if user is None:
+        raise HTTPException(404, "User not found")
+    return templates.TemplateResponse(
+        request,
+        "user_details.html",
+        {"user": user, "events": await db.user_events(telegram_id)},
     )
 
 
@@ -160,6 +186,7 @@ async def create_broadcast(
     csrf: Annotated[str, Form()],
     text: Annotated[str, Form()] = "",
     audience_source: Annotated[str, Form()] = "",
+    audience_segment: Annotated[str, Form()] = "all",
     button_text: Annotated[str, Form()] = "",
     button_url: Annotated[str, Form()] = "",
     media: UploadFile | None = File(default=None),
@@ -192,6 +219,9 @@ async def create_broadcast(
     source = audience_source if audience_source in {
         "katya", "lena", "liza", "undefined"
     } else None
+    segment = (
+        audience_segment if audience_segment in AUDIENCE_SEGMENTS else "all"
+    )
     await db.create_broadcast(
         text,
         media_type,
@@ -199,5 +229,6 @@ async def create_broadcast(
         button_text or None,
         button_url or None,
         source,
+        segment,
     )
     return RedirectResponse("/", status_code=303)

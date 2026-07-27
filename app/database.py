@@ -29,6 +29,16 @@ class AdminUser:
 
 
 @dataclass(frozen=True)
+class UserEvent:
+    id: int
+    telegram_id: int
+    event_type: str
+    title: str
+    details: str | None
+    created_at: str
+
+
+@dataclass(frozen=True)
 class Broadcast:
     id: int
     text: str
@@ -37,6 +47,7 @@ class Broadcast:
     button_text: str | None
     button_url: str | None
     audience_source: str | None
+    audience_segment: str
     status: str
     total: int
     sent: int
@@ -79,6 +90,7 @@ class Database:
                     button_text TEXT,
                     button_url TEXT,
                     audience_source TEXT,
+                    audience_segment TEXT NOT NULL DEFAULT 'all',
                     status TEXT NOT NULL DEFAULT 'queued',
                     total INTEGER NOT NULL DEFAULT 0,
                     sent INTEGER NOT NULL DEFAULT 0,
@@ -95,6 +107,16 @@ class Database:
                     sent_at TEXT,
                     PRIMARY KEY (broadcast_id, telegram_id)
                 );
+                CREATE TABLE IF NOT EXISTS user_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    telegram_id INTEGER NOT NULL,
+                    event_type TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    details TEXT,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_user_events_user_created
+                    ON user_events(telegram_id, created_at DESC, id DESC);
                 """
             )
             cursor = await db.execute("PRAGMA table_info(users)")
@@ -102,6 +124,13 @@ class Database:
             if "referral_source" not in columns:
                 await db.execute(
                     "ALTER TABLE users ADD COLUMN referral_source TEXT"
+                )
+            cursor = await db.execute("PRAGMA table_info(broadcasts)")
+            broadcast_columns = {row[1] for row in await cursor.fetchall()}
+            if "audience_segment" not in broadcast_columns:
+                await db.execute(
+                    "ALTER TABLE broadcasts ADD COLUMN audience_segment "
+                    "TEXT NOT NULL DEFAULT 'all'"
                 )
             await db.commit()
 
@@ -233,7 +262,17 @@ class Database:
                 )
                 code_row = await cursor.fetchone()
                 if not code_row:
-                    await db.rollback()
+                    await db.execute(
+                        """
+                        UPDATE users SET
+                            child_name = ?,
+                            child_birth_date = ?,
+                            updated_at = CURRENT_TIMESTAMP
+                        WHERE telegram_id = ?
+                        """,
+                        (child_name, birth_date.isoformat(), telegram_id),
+                    )
+                    await db.commit()
                     return None
                 code = str(code_row[0])
                 await db.execute(
@@ -314,6 +353,10 @@ class Database:
                     "DELETE FROM users WHERE telegram_id = ?",
                     (telegram_id,),
                 )
+                await db.execute(
+                    "DELETE FROM user_events WHERE telegram_id = ?",
+                    (telegram_id,),
+                )
                 await db.commit()
                 return promo_code
             except Exception:
@@ -343,6 +386,54 @@ class Database:
             cursor = await db.execute("SELECT COUNT(*) FROM users")
             row = await cursor.fetchone()
         return int(row[0]) if row else 0
+
+    async def admin_user(self, telegram_id: int) -> AdminUser | None:
+        async with aiosqlite.connect(self.path) as db:
+            cursor = await db.execute(
+                """
+                SELECT telegram_id, username, referral_source, phone,
+                       child_name, child_birth_date, promo_code, consent_at,
+                       created_at
+                FROM users WHERE telegram_id = ?
+                """,
+                (telegram_id,),
+            )
+            row = await cursor.fetchone()
+        return AdminUser(*row) if row else None
+
+    async def log_user_event(
+        self,
+        telegram_id: int,
+        event_type: str,
+        title: str,
+        details: str | None = None,
+    ) -> None:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                """
+                INSERT INTO user_events(telegram_id, event_type, title, details)
+                VALUES (?, ?, ?, ?)
+                """,
+                (telegram_id, event_type, title, details),
+            )
+            await db.commit()
+
+    async def user_events(
+        self, telegram_id: int, limit: int = 500
+    ) -> list[UserEvent]:
+        async with aiosqlite.connect(self.path) as db:
+            cursor = await db.execute(
+                """
+                SELECT id, telegram_id, event_type, title, details, created_at
+                FROM user_events
+                WHERE telegram_id = ?
+                ORDER BY created_at DESC, id DESC
+                LIMIT ?
+                """,
+                (telegram_id, limit),
+            )
+            rows = await cursor.fetchall()
+        return [UserEvent(*row) for row in rows]
 
     async def dashboard_stats(self) -> dict[str, int]:
         async with aiosqlite.connect(self.path) as db:
@@ -374,14 +465,15 @@ class Database:
         button_text: str | None,
         button_url: str | None,
         audience_source: str | None,
+        audience_segment: str = "all",
     ) -> int:
         async with aiosqlite.connect(self.path) as db:
             cursor = await db.execute(
                 """
                 INSERT INTO broadcasts(
                     text, media_type, media_path, button_text, button_url,
-                    audience_source
-                ) VALUES (?, ?, ?, ?, ?, ?)
+                    audience_source, audience_segment
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     text,
@@ -390,6 +482,7 @@ class Database:
                     button_text,
                     button_url,
                     audience_source,
+                    audience_segment,
                 ),
             )
             await db.commit()
@@ -400,7 +493,8 @@ class Database:
             cursor = await db.execute(
                 """
                 SELECT id, text, media_type, media_path, button_text,
-                       button_url, audience_source, status, total, sent,
+                       button_url, audience_source, audience_segment,
+                       status, total, sent,
                        failed, created_at
                 FROM broadcasts ORDER BY id DESC LIMIT ?
                 """,
@@ -436,7 +530,8 @@ class Database:
             cursor = await db.execute(
                 """
                 SELECT id, text, media_type, media_path, button_text,
-                       button_url, audience_source, status, total, sent,
+                       button_url, audience_source, audience_segment,
+                       status, total, sent,
                        failed, created_at
                 FROM broadcasts WHERE id = ?
                 """,
@@ -453,15 +548,30 @@ class Database:
             await db.commit()
 
     async def broadcast_recipients(
-        self, source: str | None
+        self, source: str | None, segment: str = "all"
     ) -> list[int]:
-        query = "SELECT telegram_id FROM users WHERE consent_at IS NOT NULL"
-        params: tuple[object, ...] = ()
+        conditions: list[str] = []
+        params: list[object] = []
         if source:
-            query += " AND referral_source = ?"
-            params = (source,)
+            conditions.append("referral_source = ?")
+            params.append(source)
+        segment_conditions = {
+            "no_phone": "phone IS NULL",
+            "no_child": (
+                "phone IS NOT NULL AND "
+                "(child_name IS NULL OR child_birth_date IS NULL)"
+            ),
+            "no_promo": "child_name IS NOT NULL AND promo_code IS NULL",
+            "registered": "promo_code IS NOT NULL",
+        }
+        if segment in segment_conditions:
+            conditions.append(segment_conditions[segment])
+        query = "SELECT telegram_id FROM users"
+        if conditions:
+            query += " WHERE " + " AND ".join(f"({item})" for item in conditions)
+        query += " ORDER BY telegram_id"
         async with aiosqlite.connect(self.path) as db:
-            cursor = await db.execute(query, params)
+            cursor = await db.execute(query, tuple(params))
             rows = await cursor.fetchall()
         return [int(row[0]) for row in rows]
 

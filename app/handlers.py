@@ -130,6 +130,12 @@ def create_router(db: Database, settings: Settings) -> Router:
                         reply_markup=buy_keyboard(settings.ozon_url)
                     )
                 await send_age_offer(message)
+                await db.log_user_event(
+                    telegram_id,
+                    "bot",
+                    "Бот автоматически отправил подборку по возрастам",
+                    "Предложение отправлено через 3 минуты после промокода",
+                )
             except asyncio.CancelledError:
                 return
             finally:
@@ -148,6 +154,12 @@ def create_router(db: Database, settings: Settings) -> Router:
             ),
         )
         if message.from_user:
+            await db.log_user_event(
+                message.from_user.id,
+                "bot",
+                "Бот отправил персональный промокод",
+                f"Промокод: {code}",
+            )
             schedule_age_offer(promo_message, message.from_user.id)
 
     @router.message(CommandStart())
@@ -162,9 +174,20 @@ def create_router(db: Database, settings: Settings) -> Router:
             else "undefined"
         )
         await db.save_referral(message.from_user.id, source)
+        await db.log_user_event(
+            message.from_user.id,
+            "user",
+            "Пользователь запустил бота",
+            f"Источник: {source}",
+        )
         registration = await db.get_registration(message.from_user.id)
         if registration:
             await state.clear()
+            await db.log_user_event(
+                message.from_user.id,
+                "bot",
+                "Бот распознал повторный вход",
+            )
             await send_promo_and_offer(message, registration.promo_code)
             return
         await state.set_state(RegistrationFlow.phone)
@@ -181,6 +204,11 @@ def create_router(db: Database, settings: Settings) -> Router:
             "Отправьте номер сообщением или нажмите кнопку ниже.",
             reply_markup=contact_keyboard(),
         )
+        await db.log_user_event(
+            message.from_user.id,
+            "bot",
+            "Бот запросил номер телефона",
+        )
 
     @router.message(RegistrationFlow.phone, F.contact)
     async def accept_contact(message: Message, state: FSMContext) -> None:
@@ -190,17 +218,36 @@ def create_router(db: Database, settings: Settings) -> Router:
             message.contact.user_id is not None
             and message.contact.user_id != message.from_user.id
         ):
+            await db.log_user_event(
+                message.from_user.id,
+                "validation_error",
+                "Отклонён чужой контакт",
+            )
             await message.answer(texts.INVALID_PHONE)
             return
         phone = normalize_phone(message.contact.phone_number)
         if not phone:
+            await db.log_user_event(
+                message.from_user.id,
+                "validation_error",
+                "Введён некорректный номер телефона",
+            )
             await message.answer(texts.INVALID_PHONE)
             return
         await db.save_phone(
             message.from_user.id, message.from_user.username, phone
         )
+        await db.log_user_event(
+            message.from_user.id,
+            "user",
+            "Пользователь отправил контакт",
+            f"Телефон: {phone}",
+        )
         await state.set_state(RegistrationFlow.child)
         await message.answer(texts.ASK_CHILD, reply_markup=ReplyKeyboardRemove())
+        await db.log_user_event(
+            message.from_user.id, "bot", "Бот запросил данные ребёнка"
+        )
 
     @router.message(RegistrationFlow.phone, F.text)
     async def accept_phone(message: Message, state: FSMContext) -> None:
@@ -208,13 +255,27 @@ def create_router(db: Database, settings: Settings) -> Router:
             return
         phone = normalize_phone(message.text)
         if not phone:
+            await db.log_user_event(
+                message.from_user.id,
+                "validation_error",
+                "Введён некорректный номер телефона",
+            )
             await message.answer(texts.INVALID_PHONE)
             return
         await db.save_phone(
             message.from_user.id, message.from_user.username, phone
         )
+        await db.log_user_event(
+            message.from_user.id,
+            "user",
+            "Пользователь ввёл номер телефона",
+            f"Телефон: {phone}",
+        )
         await state.set_state(RegistrationFlow.child)
         await message.answer(texts.ASK_CHILD, reply_markup=ReplyKeyboardRemove())
+        await db.log_user_event(
+            message.from_user.id, "bot", "Бот запросил данные ребёнка"
+        )
 
     @router.message(RegistrationFlow.child, F.text)
     async def accept_child(message: Message, state: FSMContext) -> None:
@@ -222,14 +283,31 @@ def create_router(db: Database, settings: Settings) -> Router:
             return
         child = parse_child_data(message.text)
         if not child:
+            await db.log_user_event(
+                message.from_user.id,
+                "validation_error",
+                "Данные ребёнка не прошли проверку",
+            )
             await message.answer(texts.INVALID_CHILD)
             return
         code = await db.register_child_and_assign_code(
             message.from_user.id, child.name, child.birth_date
         )
         if not code:
+            await db.log_user_event(
+                message.from_user.id,
+                "bot_error",
+                "Промокод не выдан",
+                "Свободные промокоды закончились",
+            )
             await message.answer(texts.NO_CODES)
             return
+        await db.log_user_event(
+            message.from_user.id,
+            "user",
+            "Пользователь зарегистрировал ребёнка",
+            f"Имя: {child.name}; дата рождения: {child.birth_date:%d.%m.%Y}",
+        )
         await state.clear()
         await send_promo_and_offer(message, code)
 
@@ -239,6 +317,11 @@ def create_router(db: Database, settings: Settings) -> Router:
         if task:
             task.cancel()
         await callback.answer()
+        await db.log_user_event(
+            callback.from_user.id,
+            "user",
+            "Пользователь запросил подборку по возрастам",
+        )
         if callback.message:
             with suppress(TelegramBadRequest):
                 await callback.message.edit_reply_markup(
@@ -263,6 +346,12 @@ def create_router(db: Database, settings: Settings) -> Router:
             )
             return
         await callback.answer()
+        await db.log_user_event(
+            callback.from_user.id,
+            "user",
+            "Пользователь выбрал возрастную подборку",
+            collection.title,
+        )
         await callback.message.answer_photo(
             photo=FSInputFile(collection.image_path),
             caption=f"<b>{collection.title}</b>\n\n{collection.description}",
@@ -273,6 +362,12 @@ def create_router(db: Database, settings: Settings) -> Router:
             texts.final_promo(registration.promo_code),
             parse_mode=ParseMode.HTML,
             reply_markup=buy_keyboard(settings.ozon_url),
+        )
+        await db.log_user_event(
+            callback.from_user.id,
+            "bot",
+            "Бот отправил подборку игрушек",
+            collection.title,
         )
 
     @router.message(Command("stats"))
@@ -292,10 +387,22 @@ def create_router(db: Database, settings: Settings) -> Router:
 
     @router.message(RegistrationFlow.child)
     async def invalid_child(message: Message) -> None:
+        if message.from_user:
+            await db.log_user_event(
+                message.from_user.id,
+                "validation_error",
+                "Получен неподдерживаемый ответ с данными ребёнка",
+            )
         await message.answer(texts.INVALID_CHILD)
 
     @router.message(RegistrationFlow.phone)
     async def invalid_phone(message: Message) -> None:
+        if message.from_user:
+            await db.log_user_event(
+                message.from_user.id,
+                "validation_error",
+                "Получен неподдерживаемый ответ вместо телефона",
+            )
         await message.answer(texts.INVALID_PHONE)
 
     return router

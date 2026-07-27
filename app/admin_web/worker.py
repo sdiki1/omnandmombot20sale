@@ -32,7 +32,7 @@ class BroadcastWorker:
 
     async def _deliver(self, broadcast: Broadcast) -> None:
         recipients = await self.db.broadcast_recipients(
-            broadcast.audience_source
+            broadcast.audience_source, broadcast.audience_segment
         )
         await self.db.start_broadcast_deliveries(broadcast.id, recipients)
         pending = await self.db.pending_deliveries(broadcast.id)
@@ -44,6 +44,12 @@ class BroadcastWorker:
             except Exception as exc:
                 error = f"{type(exc).__name__}: {exc}"[:500]
             await self.db.mark_delivery(broadcast.id, telegram_id, error)
+            await self.db.log_user_event(
+                telegram_id,
+                "broadcast_error" if error else "broadcast",
+                "Ошибка доставки рассылки" if error else "Бот отправил рассылку",
+                error or f"Рассылка №{broadcast.id}",
+            )
         await self.db.complete_broadcast(broadcast.id)
 
     async def _send(self, telegram_id: int, broadcast: Broadcast) -> None:
@@ -95,4 +101,3 @@ class BroadcastWorker:
             await self.bot.send_message(
                 telegram_id, text, reply_markup=keyboard
             )
-

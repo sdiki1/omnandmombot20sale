@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Пользователь {{ user.telegram_id }} — OM&MOM{% endblock %}
+{% block content %}
+<div class="heading"><div><a href="/users">← Все пользователи</a><h1>{{ user.child_name or user.username or user.telegram_id }}</h1><p>Telegram ID: {{ user.telegram_id }}{% if user.username %} · @{{ user.username }}{% endif %}</p></div></div>
+<section class="card user-summary">
+  <div><span>Телефон</span><strong>{{ user.phone or '—' }}</strong></div>
+  <div><span>Ребёнок</span><strong>{{ user.child_name or '—' }}</strong></div>
+  <div><span>Дата рождения</span><strong>{{ user.child_birth_date or '—' }}</strong></div>
+  <div><span>Промокод</span><strong>{{ user.promo_code or '—' }}</strong></div>
+  <div><span>Источник</span><strong>{{ user.referral_source or '—' }}</strong></div>
+  <div><span>Согласие</span><strong>{{ user.consent_at or '—' }}</strong></div>
+  <div><span>Первый вход</span><strong>{{ user.created_at }}</strong></div>
+</section>
+<section class="card"><h2>История действий</h2>
+  <ol class="timeline">
+  {% for event in events %}
+    <li><time>{{ event.created_at }}</time><strong>{{ event.title }}</strong>{% if event.details %}<p>{{ event.details }}</p>{% endif %}<span class="event-type">{{ event.event_type }}</span></li>
+  {% else %}
+    <li><strong>Событий пока нет</strong><p class="muted">История записывается с момента установки обновления.</p></li>
+  {% endfor %}
+  </ol>
+</section>
+{% endblock %}

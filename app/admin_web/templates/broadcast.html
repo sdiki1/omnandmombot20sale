@@ -1,15 +1,17 @@
 {% extends "base.html" %}
 {% block title %}Новая рассылка — OM&MOM{% endblock %}
 {% block content %}
-<div class="heading"><div><h1>Новая рассылка</h1><p>Получатели — пользователи с зафиксированным согласием</p></div></div>
+<div class="heading"><div><h1>Новая рассылка</h1><p>Выберите этап воронки и, при необходимости, источник входа</p></div></div>
 <form class="card form" action="/broadcasts" method="post" enctype="multipart/form-data">
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <label>Аудитория<select name="audience_source"><option value="">Все источники</option><option value="katya">Катя</option><option value="lena">Лена</option><option value="liza">Лиза</option><option value="undefined">undefined</option></select></label>
+  <div class="two">
+    <label>Этап пользователя<select name="audience_segment">{% for value, label in segments.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+    <label>Источник входа<select name="audience_source"><option value="">Все источники</option><option value="katya">Катя</option><option value="lena">Лена</option><option value="liza">Лиза</option><option value="undefined">undefined</option></select></label>
+  </div>
   <label>Текст сообщения<textarea name="text" rows="9" placeholder="Введите текст рассылки"></textarea></label>
   <label>Фото, видео или PDF<input type="file" name="media" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,application/pdf"><small>До 50 МБ. JPG, PNG, WebP, MP4, MOV или PDF.</small></label>
   <div class="two"><label>Текст кнопки<input type="text" name="button_text" maxlength="64" placeholder="Перейти на сайт"></label><label>Ссылка кнопки<input type="url" name="button_url" placeholder="https://..."></label></div>
-  <div class="notice">Рассылка начнётся после подтверждения формы. Прогресс появится на дашборде.</div>
+  <div class="notice">Фильтры этапа и источника применяются одновременно. Рассылка начнётся после подтверждения формы, прогресс появится на дашборде.</div>
   <button class="button" type="submit">Запустить рассылку</button>
 </form>
 {% endblock %}
-
