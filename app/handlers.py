@@ -168,11 +168,13 @@ def create_router(db: Database, settings: Settings) -> Router:
             return
         parts = (message.text or "").split(maxsplit=1)
         requested_source = parts[1].strip().lower() if len(parts) == 2 else None
-        source = (
+        source = "undefined"
+        if (
             requested_source
-            if requested_source in REFERRAL_NAMES and requested_source != "undefined"
-            else "undefined"
-        )
+            and requested_source != "undefined"
+            and await db.referral_link_is_active(requested_source)
+        ):
+            source = requested_source
         await db.save_referral(message.from_user.id, source)
         await db.log_user_event(
             message.from_user.id,
@@ -377,8 +379,8 @@ def create_router(db: Database, settings: Settings) -> Router:
         available, issued = await db.stats()
         referrals = await db.referral_stats()
         referral_lines = "\n".join(
-            f"{name}: {referrals.get(source, 0)}"
-            for source, name in REFERRAL_NAMES.items()
+            f"{REFERRAL_NAMES.get(source, source)}: {count}"
+            for source, count in referrals.items()
         )
         await message.answer(
             f"Промокоды:\nДоступно: {available}\nВыдано: {issued}"

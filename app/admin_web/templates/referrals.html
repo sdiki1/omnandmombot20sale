@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Реферальные ссылки — OM&MOM{% endblock %}
+{% block content %}
+<div class="heading"><div><h1>Реферальные ссылки</h1><p>Создавайте категории трафика и отслеживайте прохождение регистрации</p></div></div>
+{% if not bot_username %}<div class="notice">Не удалось определить username бота. Укажите <code>BOT_USERNAME</code> в .env, чтобы отображались готовые ссылки.</div>{% endif %}
+<form class="card form" action="/referrals" method="post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="two"><label>Название категории<input name="name" required maxlength="100" placeholder="Например: Блогеры — июль"></label><label>Код ссылки<input name="slug" maxlength="48" pattern="[a-z0-9_-]+" placeholder="Оставьте пустым для автогенерации"><small>Латинские буквы, цифры, дефис и подчёркивание.</small></label></div>
+  <button class="button" type="submit">Создать ссылку</button>
+</form>
+<section class="card table-scroll"><table><thead><tr><th>Категория</th><th>Ссылка</th><th>Перешли</th><th>Телефон</th><th>Промокод</th><th>Статус</th><th></th></tr></thead><tbody>
+{% for link in links %}<tr><td><strong>{{ link.name }}</strong><br><span class="muted">{{ link.slug }}</span></td><td>{% if bot_username %}<a href="https://t.me/{{ bot_username }}?start={{ link.slug }}" target="_blank">t.me/{{ bot_username }}?start={{ link.slug }}</a>{% else %}—{% endif %}</td><td>{{ link.visitors }}</td><td>{{ link.phones }}</td><td>{{ link.registered }}</td><td><span class="status {{ 'completed' if link.active else 'failed' }}">{{ 'Активна' if link.active else 'Отключена' }}</span></td><td><form action="/referrals/{{ link.slug }}/toggle" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="active" value="{{ 0 if link.active else 1 }}"><button class="button button-small" type="submit">{{ 'Отключить' if link.active else 'Включить' }}</button></form></td></tr>{% else %}<tr><td colspan="7">Ссылок пока нет</td></tr>{% endfor %}
+</tbody></table></section>
+<p class="muted">«Перешли» — уникальные пользователи, впервые запустившие бота по этой ссылке. Источник закрепляется за пользователем при первом входе.</p>
+{% endblock %}

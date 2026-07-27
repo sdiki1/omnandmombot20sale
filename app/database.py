@@ -18,6 +18,7 @@ class Registration:
 @dataclass(frozen=True)
 class AdminUser:
     telegram_id: int
+    platform: str
     username: str | None
     referral_source: str | None
     phone: str | None
@@ -36,6 +37,17 @@ class UserEvent:
     title: str
     details: str | None
     created_at: str
+
+
+@dataclass(frozen=True)
+class ReferralLink:
+    slug: str
+    name: str
+    active: bool
+    created_at: str
+    visitors: int
+    phones: int
+    registered: int
 
 
 @dataclass(frozen=True)
@@ -59,6 +71,10 @@ class Database:
     def __init__(self, path: Path) -> None:
         self.path = path
 
+    @staticmethod
+    def storage_user_id(user_id: int, platform: str = "telegram") -> int:
+        return -abs(user_id) if platform == "vk" else abs(user_id)
+
     async def initialize(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         async with aiosqlite.connect(self.path) as db:
@@ -67,6 +83,7 @@ class Database:
                 PRAGMA journal_mode = WAL;
                 CREATE TABLE IF NOT EXISTS users (
                     telegram_id INTEGER PRIMARY KEY,
+                    platform TEXT NOT NULL DEFAULT 'telegram',
                     username TEXT,
                     referral_source TEXT,
                     phone TEXT,
@@ -117,6 +134,28 @@ class Database:
                 );
                 CREATE INDEX IF NOT EXISTS idx_user_events_user_created
                     ON user_events(telegram_id, created_at DESC, id DESC);
+                CREATE TABLE IF NOT EXISTS referral_links (
+                    slug TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    active INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                """
+            )
+            await db.executemany(
+                """
+                INSERT OR IGNORE INTO referral_links(slug, name)
+                VALUES (?, ?)
+                """,
+                (("katya", "Катя"), ("lena", "Лена"), ("liza", "Лиза")),
+            )
+            await db.execute(
+                """
+                INSERT OR IGNORE INTO referral_links(slug, name)
+                SELECT DISTINCT referral_source, referral_source
+                FROM users
+                WHERE referral_source IS NOT NULL
+                  AND referral_source != 'undefined'
                 """
             )
             cursor = await db.execute("PRAGMA table_info(users)")
@@ -125,6 +164,32 @@ class Database:
                 await db.execute(
                     "ALTER TABLE users ADD COLUMN referral_source TEXT"
                 )
+            if "platform" not in columns:
+                await db.execute(
+                    "ALTER TABLE users ADD COLUMN platform "
+                    "TEXT NOT NULL DEFAULT 'telegram'"
+                )
+            await db.execute(
+                "UPDATE users SET platform = 'telegram' WHERE platform IS NULL"
+            )
+            vk_table = await db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'vk_users'"
+            )
+            if await vk_table.fetchone():
+                await db.execute(
+                    """
+                    INSERT OR IGNORE INTO users(
+                        telegram_id, platform, referral_source, phone,
+                        child_name, child_birth_date, promo_code, consent_at,
+                        created_at, updated_at
+                    )
+                    SELECT -ABS(vk_id), 'vk', referral_source, phone,
+                           child_name, child_birth_date, promo_code, consent_at,
+                           created_at, updated_at
+                    FROM vk_users
+                    """
+                )
+                await db.execute("DROP TABLE vk_users")
             cursor = await db.execute("PRAGMA table_info(broadcasts)")
             broadcast_columns = {row[1] for row in await cursor.fetchall()}
             if "audience_segment" not in broadcast_columns:
@@ -134,18 +199,20 @@ class Database:
                 )
             await db.commit()
 
-    async def save_referral(self, telegram_id: int, source: str) -> None:
+    async def save_referral(
+        self, telegram_id: int, source: str, platform: str = "telegram"
+    ) -> None:
         """Store first-touch attribution without overwriting an earlier source."""
         async with aiosqlite.connect(self.path) as db:
             await db.execute(
                 """
-                INSERT INTO users(telegram_id, referral_source)
-                VALUES (?, ?)
+                INSERT INTO users(telegram_id, platform, referral_source)
+                VALUES (?, ?, ?)
                 ON CONFLICT(telegram_id) DO UPDATE SET
                     referral_source = COALESCE(users.referral_source, excluded.referral_source),
                     updated_at = CURRENT_TIMESTAMP
                 """,
-                (telegram_id, source),
+                (self.storage_user_id(telegram_id, platform), platform, source),
             )
             await db.commit()
 
@@ -197,24 +264,27 @@ class Database:
                 raise
 
     async def save_phone(
-        self, telegram_id: int, username: str | None, phone: str
+        self, telegram_id: int, username: str | None, phone: str,
+        platform: str = "telegram",
     ) -> None:
         async with aiosqlite.connect(self.path) as db:
             await db.execute(
                 """
-                INSERT INTO users(telegram_id, username, phone, consent_at)
-                VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                INSERT INTO users(telegram_id, platform, username, phone, consent_at)
+                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
                 ON CONFLICT(telegram_id) DO UPDATE SET
                     username = excluded.username,
                     phone = excluded.phone,
                     consent_at = COALESCE(users.consent_at, CURRENT_TIMESTAMP),
                     updated_at = CURRENT_TIMESTAMP
                 """,
-                (telegram_id, username, phone),
+                (self.storage_user_id(telegram_id, platform), platform, username, phone),
             )
             await db.commit()
 
-    async def get_registration(self, telegram_id: int) -> Registration | None:
+    async def get_registration(
+        self, telegram_id: int, platform: str = "telegram"
+    ) -> Registration | None:
         async with aiosqlite.connect(self.path) as db:
             cursor = await db.execute(
                 """
@@ -222,7 +292,7 @@ class Database:
                 FROM users
                 WHERE telegram_id = ? AND promo_code IS NOT NULL
                 """,
-                (telegram_id,),
+                (self.storage_user_id(telegram_id, platform),),
             )
             row = await cursor.fetchone()
         if not row:
@@ -235,14 +305,16 @@ class Database:
         )
 
     async def register_child_and_assign_code(
-        self, telegram_id: int, child_name: str, birth_date: date
+        self, telegram_id: int, child_name: str, birth_date: date,
+        platform: str = "telegram",
     ) -> str | None:
+        storage_id = self.storage_user_id(telegram_id, platform)
         async with aiosqlite.connect(self.path, isolation_level=None) as db:
             await db.execute("BEGIN IMMEDIATE")
             try:
                 cursor = await db.execute(
                     "SELECT promo_code FROM users WHERE telegram_id = ?",
-                    (telegram_id,),
+                    (storage_id,),
                 )
                 row = await cursor.fetchone()
                 if not row:
@@ -270,7 +342,7 @@ class Database:
                             updated_at = CURRENT_TIMESTAMP
                         WHERE telegram_id = ?
                         """,
-                        (child_name, birth_date.isoformat(), telegram_id),
+                        (child_name, birth_date.isoformat(), storage_id),
                     )
                     await db.commit()
                     return None
@@ -281,7 +353,7 @@ class Database:
                     SET assigned_to = ?, assigned_at = CURRENT_TIMESTAMP
                     WHERE code = ? AND assigned_to IS NULL
                     """,
-                    (telegram_id, code),
+                    (storage_id, code),
                 )
                 await db.execute(
                     """
@@ -292,7 +364,7 @@ class Database:
                         updated_at = CURRENT_TIMESTAMP
                     WHERE telegram_id = ?
                     """,
-                    (child_name, birth_date.isoformat(), code, telegram_id),
+                    (child_name, birth_date.isoformat(), code, storage_id),
                 )
                 await db.commit()
                 return code
@@ -326,6 +398,59 @@ class Database:
             )
             rows = await cursor.fetchall()
         return {str(source): int(count) for source, count in rows}
+
+    async def create_referral_link(self, slug: str, name: str) -> None:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                "INSERT INTO referral_links(slug, name) VALUES (?, ?)",
+                (slug, name),
+            )
+            await db.commit()
+
+    async def referral_link_is_active(self, slug: str) -> bool:
+        async with aiosqlite.connect(self.path) as db:
+            cursor = await db.execute(
+                "SELECT 1 FROM referral_links WHERE slug = ? AND active = 1",
+                (slug,),
+            )
+            return await cursor.fetchone() is not None
+
+    async def referral_links(self) -> list[ReferralLink]:
+        async with aiosqlite.connect(self.path) as db:
+            cursor = await db.execute(
+                """
+                SELECT r.slug, r.name, r.active, r.created_at,
+                       COUNT(u.telegram_id),
+                       COUNT(u.telegram_id) FILTER (WHERE u.phone IS NOT NULL),
+                       COUNT(u.telegram_id) FILTER (WHERE u.promo_code IS NOT NULL)
+                FROM referral_links AS r
+                LEFT JOIN users AS u ON u.referral_source = r.slug
+                GROUP BY r.slug, r.name, r.active, r.created_at
+                ORDER BY r.created_at DESC, r.slug
+                """
+            )
+            rows = await cursor.fetchall()
+        return [
+            ReferralLink(
+                slug=str(row[0]),
+                name=str(row[1]),
+                active=bool(row[2]),
+                created_at=str(row[3]),
+                visitors=int(row[4]),
+                phones=int(row[5]),
+                registered=int(row[6]),
+            )
+            for row in rows
+        ]
+
+    async def set_referral_link_active(self, slug: str, active: bool) -> bool:
+        async with aiosqlite.connect(self.path) as db:
+            cursor = await db.execute(
+                "UPDATE referral_links SET active = ? WHERE slug = ?",
+                (int(active), slug),
+            )
+            await db.commit()
+            return cursor.rowcount > 0
 
     async def reset_user(self, telegram_id: int) -> str | None:
         """Delete a user and return their issued promo code to the pool."""
@@ -369,7 +494,7 @@ class Database:
         async with aiosqlite.connect(self.path) as db:
             cursor = await db.execute(
                 """
-                SELECT telegram_id, username, referral_source, phone,
+                SELECT ABS(telegram_id), platform, username, referral_source, phone,
                        child_name, child_birth_date, promo_code, consent_at,
                        created_at
                 FROM users
@@ -387,16 +512,24 @@ class Database:
             row = await cursor.fetchone()
         return int(row[0]) if row else 0
 
-    async def admin_user(self, telegram_id: int) -> AdminUser | None:
+    async def admin_user(
+        self, user_id: int | str, platform: str | int = "telegram"
+    ) -> AdminUser | None:
+        # Accept the earlier (platform, user_id) call form during migration.
+        if isinstance(user_id, str) and isinstance(platform, int):
+            user_id, platform = platform, user_id
+        if not isinstance(user_id, int) or not isinstance(platform, str):
+            return None
+        internal_id = self.storage_user_id(user_id, platform)
         async with aiosqlite.connect(self.path) as db:
             cursor = await db.execute(
                 """
-                SELECT telegram_id, username, referral_source, phone,
+                SELECT ABS(telegram_id), platform, username, referral_source, phone,
                        child_name, child_birth_date, promo_code, consent_at,
                        created_at
-                FROM users WHERE telegram_id = ?
+                FROM users WHERE telegram_id = ? AND platform = ?
                 """,
-                (telegram_id,),
+                (internal_id, platform),
             )
             row = await cursor.fetchone()
         return AdminUser(*row) if row else None
@@ -407,20 +540,23 @@ class Database:
         event_type: str,
         title: str,
         details: str | None = None,
+        platform: str = "telegram",
     ) -> None:
+        internal_id = self.storage_user_id(telegram_id, platform)
         async with aiosqlite.connect(self.path) as db:
             await db.execute(
                 """
                 INSERT INTO user_events(telegram_id, event_type, title, details)
                 VALUES (?, ?, ?, ?)
                 """,
-                (telegram_id, event_type, title, details),
+                (internal_id, event_type, title, details),
             )
             await db.commit()
 
     async def user_events(
-        self, telegram_id: int, limit: int = 500
+        self, telegram_id: int, limit: int = 500, platform: str = "telegram"
     ) -> list[UserEvent]:
+        internal_id = self.storage_user_id(telegram_id, platform)
         async with aiosqlite.connect(self.path) as db:
             cursor = await db.execute(
                 """
@@ -430,7 +566,7 @@ class Database:
                 ORDER BY created_at DESC, id DESC
                 LIMIT ?
                 """,
-                (telegram_id, limit),
+                (internal_id, limit),
             )
             rows = await cursor.fetchall()
         return [UserEvent(*row) for row in rows]
@@ -566,6 +702,7 @@ class Database:
         }
         if segment in segment_conditions:
             conditions.append(segment_conditions[segment])
+        conditions.append("platform = 'telegram'")
         query = "SELECT telegram_id FROM users"
         if conditions:
             query += " WHERE " + " AND ".join(f"({item})" for item in conditions)

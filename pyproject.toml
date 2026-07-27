@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Telegram bot for OM&MOM promo codes"
 requires-python = ">=3.11"
 dependencies = [
+    "aiohttp>=3.9,<4",
     "aiogram>=3.13,<4",
     "aiosqlite>=0.20,<1",
     "fastapi>=0.115,<1",

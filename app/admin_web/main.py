@@ -2,7 +2,9 @@ import asyncio
 import hashlib
 import hmac
 import logging
+import re
 import secrets
+import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
@@ -60,6 +62,8 @@ AUDIENCE_SEGMENTS = {
     "no_promo": "Указали ребёнка, но не получили промокод",
     "registered": "Получили промокод",
 }
+REFERRAL_SLUG_RE = re.compile(r"^[a-z0-9_-]{1,48}$")
+bot_username = settings.bot_username.removeprefix("@") if settings.bot_username else None
 
 
 def require_admin(
@@ -95,9 +99,18 @@ def verify_csrf(token: str) -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    global bot_username
     media_dir.mkdir(parents=True, exist_ok=True)
     await db.initialize()
     await db.recover_running_broadcasts()
+    if not bot_username:
+        try:
+            bot_username = (await bot.get_me()).username
+        except Exception:
+            logging.getLogger(__name__).warning(
+                "Could not detect bot username; set BOT_USERNAME manually",
+                exc_info=True,
+            )
     task = asyncio.create_task(worker.run())
     try:
         yield
@@ -160,23 +173,85 @@ async def new_broadcast(
     return templates.TemplateResponse(
         request,
         "broadcast.html",
-        {"csrf": csrf_token(), "segments": AUDIENCE_SEGMENTS},
+        {
+            "csrf": csrf_token(),
+            "segments": AUDIENCE_SEGMENTS,
+            "referral_links": await db.referral_links(),
+        },
     )
 
 
-@app.get("/users/{telegram_id}", response_class=HTMLResponse)
+@app.get("/referrals", response_class=HTMLResponse)
+async def referrals(
+    request: Request, _: Annotated[str, Depends(require_admin)]
+) -> HTMLResponse:
+    return templates.TemplateResponse(
+        request,
+        "referrals.html",
+        {
+            "csrf": csrf_token(),
+            "links": await db.referral_links(),
+            "bot_username": bot_username,
+        },
+    )
+
+
+@app.post("/referrals")
+async def create_referral(
+    _: Annotated[str, Depends(require_admin)],
+    csrf: Annotated[str, Form()],
+    name: Annotated[str, Form()],
+    slug: Annotated[str, Form()] = "",
+) -> RedirectResponse:
+    verify_csrf(csrf)
+    name = name.strip()
+    slug = slug.strip().lower() or f"ref_{secrets.token_hex(4)}"
+    if not 1 <= len(name) <= 100:
+        raise HTTPException(400, "Название должно содержать от 1 до 100 символов")
+    if not REFERRAL_SLUG_RE.fullmatch(slug):
+        raise HTTPException(
+            400,
+            "Код может содержать только a-z, 0-9, дефис и подчёркивание",
+        )
+    try:
+        await db.create_referral_link(slug, name)
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(400, "Реферальный код уже существует") from exc
+    return RedirectResponse("/referrals", status_code=303)
+
+
+@app.post("/referrals/{slug}/toggle")
+async def toggle_referral(
+    slug: str,
+    _: Annotated[str, Depends(require_admin)],
+    csrf: Annotated[str, Form()],
+    active: Annotated[int, Form()],
+) -> RedirectResponse:
+    verify_csrf(csrf)
+    if not await db.set_referral_link_active(slug, bool(active)):
+        raise HTTPException(404, "Referral link not found")
+    return RedirectResponse("/referrals", status_code=303)
+
+
+@app.get("/users/{platform}/{user_id}", response_class=HTMLResponse)
 async def user_details(
-    telegram_id: int,
+    platform: str,
+    user_id: int,
     request: Request,
     _: Annotated[str, Depends(require_admin)],
 ) -> HTMLResponse:
-    user = await db.admin_user(telegram_id)
+    if platform not in {"telegram", "vk"}:
+        raise HTTPException(404, "Platform not found")
+    user = await db.admin_user(user_id, platform)
     if user is None:
         raise HTTPException(404, "User not found")
     return templates.TemplateResponse(
         request,
         "user_details.html",
-        {"user": user, "events": await db.user_events(telegram_id)},
+        {
+            "user": user,
+            "events": await db.user_events(user_id, platform=platform),
+        },
     )
 
 
@@ -216,9 +291,12 @@ async def create_broadcast(
         destination.write_bytes(content)
         media_path = str(destination)
 
-    source = audience_source if audience_source in {
-        "katya", "lena", "liza", "undefined"
-    } else None
+    known_sources = {link.slug for link in await db.referral_links()}
+    source = (
+        audience_source
+        if audience_source in known_sources or audience_source == "undefined"
+        else None
+    )
     segment = (
         audience_segment if audience_segment in AUDIENCE_SEGMENTS else "all"
     )

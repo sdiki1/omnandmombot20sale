@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import Field, field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -9,6 +9,13 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
     bot_token: str
+    bot_username: str | None = None
+    vk_bot_token: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("VK_BOT_TOKEN", "VK_GROUP_TOKEN"),
+    )
+    vk_group_id: int | None = None
+    vk_api_version: str = "5.199"
     ozon_url: str
     database_path: Path = Path("data/bot.sqlite3")
     promocodes_file: Path = Path("promo.txt")

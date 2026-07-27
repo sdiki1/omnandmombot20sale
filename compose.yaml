@@ -13,6 +13,21 @@ services:
       - ./promo.txt:/app/promo.txt:ro
     restart: unless-stopped
 
+  vk-bot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["python", "-m", "app.vk_bot"]
+    env_file:
+      - .env
+    environment:
+      DATABASE_PATH: /app/data/bot.sqlite3
+      PROMOCODES_FILE: /app/promo.txt
+    volumes:
+      - bot-data:/app/data
+      - ./promo.txt:/app/promo.txt:ro
+    restart: unless-stopped
+
   admin:
     build:
       context: .
@@ -33,9 +48,6 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-    depends_on:
-      bot:
-        condition: service_started
 
 volumes:
   bot-data:

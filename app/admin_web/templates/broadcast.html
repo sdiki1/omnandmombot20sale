@@ -6,7 +6,7 @@
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <div class="two">
     <label>Этап пользователя<select name="audience_segment">{% for value, label in segments.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
-    <label>Источник входа<select name="audience_source"><option value="">Все источники</option><option value="katya">Катя</option><option value="lena">Лена</option><option value="liza">Лиза</option><option value="undefined">undefined</option></select></label>
+    <label>Источник входа<select name="audience_source"><option value="">Все источники</option>{% for link in referral_links %}<option value="{{ link.slug }}">{{ link.name }} ({{ link.slug }})</option>{% endfor %}<option value="undefined">Без реферальной ссылки</option></select></label>
   </div>
   <label>Текст сообщения<textarea name="text" rows="9" placeholder="Введите текст рассылки"></textarea></label>
   <label>Фото, видео или PDF<input type="file" name="media" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,application/pdf"><small>До 50 МБ. JPG, PNG, WebP, MP4, MOV или PDF.</small></label>

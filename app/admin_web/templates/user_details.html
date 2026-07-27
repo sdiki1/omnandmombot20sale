@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Пользователь {{ user.telegram_id }} — OM&MOM{% endblock %}
 {% block content %}
-<div class="heading"><div><a href="/users">← Все пользователи</a><h1>{{ user.child_name or user.username or user.telegram_id }}</h1><p>Telegram ID: {{ user.telegram_id }}{% if user.username %} · @{{ user.username }}{% endif %}</p></div></div>
+<div class="heading"><div><a href="/users">← Все пользователи</a><h1>{{ user.child_name or user.username or user.telegram_id }}</h1><p>{{ 'Telegram' if user.platform == 'telegram' else 'VK' }} ID: {{ user.telegram_id }}{% if user.username %} · @{{ user.username }}{% endif %}</p></div></div>
 <section class="card user-summary">
   <div><span>Телефон</span><strong>{{ user.phone or '—' }}</strong></div>
   <div><span>Ребёнок</span><strong>{{ user.child_name or '—' }}</strong></div>
